@@ -39,6 +39,7 @@ alter table public.approved_exits enable row level security;
 
 revoke all on public.requests from anon, authenticated;
 grant select, insert, delete on public.requests to authenticated;
+grant select on public.requests to service_role;
 
 create policy "requesters read their requests"
   on public.requests for select to authenticated
