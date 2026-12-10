@@ -1,0 +1,85 @@
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { appStrings, type RequestStatus } from "@/features/requests/strings";
+import {
+  managerCookieName,
+  readManagerSessionToken,
+} from "@/lib/manager-session";
+import { createSupabaseAdminClient } from "@/lib/supabase-admin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+async function getManager() {
+  const jar = await cookies();
+  return readManagerSessionToken(jar.get(managerCookieName)?.value);
+}
+
+export async function GET() {
+  const manager = await getManager();
+  if (!manager)
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  try {
+    const { data, error } = await createSupabaseAdminClient()
+      .from("requests")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return NextResponse.json({ requests: data ?? [] });
+  } catch {
+    return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const manager = await getManager();
+  if (!manager)
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (!body || typeof body !== "object")
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const value = body as Record<string, unknown>;
+  const id = typeof value.id === "string" ? value.id : "";
+  const status = value.status;
+  if (
+    !id ||
+    typeof status !== "string" ||
+    !(["pending", "approved", "rejected"] as RequestStatus[]).includes(
+      status as RequestStatus,
+    )
+  ) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  const managerName = manager.name;
+  if (
+    !appStrings.managerNames.includes(
+      managerName as (typeof appStrings.managerNames)[number],
+    )
+  ) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const { data, error } = await createSupabaseAdminClient().rpc(
+      "set_request_decision",
+      {
+        p_request_id: id,
+        p_status: status,
+        p_manager_name: managerName,
+      },
+    );
+    if (error) throw error;
+    return NextResponse.json({ request: data });
+  } catch {
+    return NextResponse.json({ error: "save_failed" }, { status: 503 });
+  }
+}
