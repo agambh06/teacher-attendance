@@ -1,0 +1,139 @@
+:root {
+  color-scheme: light;
+  --page-bg: #f2f5f9;
+  --page-ink: #18253b;
+  --page-muted: #65748a;
+  --page-line: #dce3ec;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--page-ink);
+  font-family: Arial, "Noto Sans Hebrew", sans-serif;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 3px solid #2866ad;
+  outline-offset: 2px;
+}
+
+.app-shell {
+  width: min(100% - 32px, 720px);
+  margin-inline: auto;
+  padding-block: max(20px, env(safe-area-inset-top))
+    max(42px, env(safe-area-inset-bottom));
+}
+
+.app-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.app-header h1 {
+  margin: 0;
+  font-family: Arial, "Noto Sans Hebrew", sans-serif;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  font-weight: 700;
+}
+
+.app-subtitle {
+  max-width: 52ch;
+  margin: 6px 0 0;
+  color: var(--page-muted);
+  line-height: 1.6;
+}
+
+.main-tabs {
+  overflow-x: auto;
+  margin-bottom: 16px;
+  scrollbar-width: thin;
+}
+
+.main-tabs [role="tab"] {
+  flex: 1 0 auto;
+  min-width: 94px;
+  white-space: nowrap;
+}
+
+.request-form,
+.content-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-two-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.request-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.request-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.empty-state {
+  padding: 28px 16px;
+  border: 1px dashed var(--page-line);
+  border-radius: 12px;
+  color: var(--page-muted);
+  text-align: center;
+}
+
+.manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .app-shell {
+    width: min(100% - 24px, 720px);
+  }
+
+  .app-header {
+    flex-direction: column;
+  }
+
+  .form-two-columns {
+    grid-template-columns: 1fr;
+  }
+}
