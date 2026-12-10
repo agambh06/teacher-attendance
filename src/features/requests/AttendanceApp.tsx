@@ -9,7 +9,6 @@ import {
   Loader,
   Modal,
   NativeSelect,
-  PasswordInput,
   SegmentedControl,
   Select,
   Stack,
@@ -173,11 +172,9 @@ export function AttendanceApp() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<AppTab>("new");
   const [manager, setManager] = useState<Manager | null>(null);
-  const [managerOpen, setManagerOpen] = useState(false);
-  const [managerName, setManagerName] = useState<string>(
-    appStrings.managerNames[0],
-  );
-  const [managerCode, setManagerCode] = useState("");
+  const [identityName, setIdentityName] = useState("");
+  const [identityNameInput, setIdentityNameInput] = useState("");
+  const [identifying, setIdentifying] = useState(false);
   const [managerFilter, setManagerFilter] = useState<ManagerFilter>("pending");
   const [teacherChoice, setTeacherChoice] = useState("");
   const [teacherOther, setTeacherOther] = useState("");
@@ -281,19 +278,6 @@ export function AttendanceApp() {
         if (cancelled || !activeSession) return;
         setSession(activeSession);
         await browserClient.realtime.setAuth(activeSession.access_token);
-
-        const managerResponse = await fetch("/api/manager/session", {
-          cache: "no-store",
-        });
-        if (managerResponse.ok) {
-          const body = (await managerResponse.json()) as {
-            manager: Manager | null;
-          };
-          if (body.manager) {
-            setManager(body.manager);
-            setTab("manager");
-          }
-        }
       } catch {
         if (!cancelled) setError(appStrings.messages.signInError);
       } finally {
@@ -317,7 +301,7 @@ export function AttendanceApp() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !identityName) return;
     let active = true;
     void loadViews(session, manager).catch((loadError: unknown) => {
       if (active)
@@ -330,7 +314,7 @@ export function AttendanceApp() {
     return () => {
       active = false;
     };
-  }, [loadViews, manager, session]);
+  }, [identityName, loadViews, manager, session]);
 
   useEffect(() => {
     if (!manager || !session) return;
@@ -372,6 +356,51 @@ export function AttendanceApp() {
     value: RequestDraft[K],
   ) {
     setDraft((current) => ({ ...current, [key]: value }));
+  }
+
+  async function enterApp(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    const name = identityNameInput.trim().replace(/\s+/g, " ");
+    if (name.split(" ").length < 2) {
+      setError(appStrings.messages.enterName);
+      return;
+    }
+
+    setIdentifying(true);
+    try {
+      await fetch("/api/manager/session", { method: "DELETE" });
+      setManager(null);
+      setManagerRequests([]);
+      const isManager = appStrings.managerNames.includes(
+        name as (typeof appStrings.managerNames)[number],
+      );
+      if (isManager) {
+        const response = await fetch("/api/manager/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        if (!response.ok) {
+          setError(
+            response.status === 401
+              ? appStrings.messages.managerDenied
+              : appStrings.messages.connectionError,
+          );
+          return;
+        }
+        const body = (await response.json()) as { manager: Manager };
+        setManager(body.manager);
+        setTab("manager");
+      } else {
+        setTab("new");
+      }
+      setIdentityName(name);
+    } catch {
+      setError(appStrings.messages.connectionError);
+    } finally {
+      setIdentifying(false);
+    }
   }
 
   async function submitRequest(event: React.FormEvent<HTMLFormElement>) {
@@ -464,42 +493,6 @@ export function AttendanceApp() {
     }
   }
 
-  async function loginManager(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(null);
-    try {
-      const response = await fetch("/api/manager/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: managerName, code: managerCode }),
-      });
-      if (!response.ok) {
-        setError(
-          response.status === 401
-            ? appStrings.messages.managerDenied
-            : appStrings.messages.connectionError,
-        );
-        return;
-      }
-      const body = (await response.json()) as { manager: Manager };
-      setManager(body.manager);
-      setManagerCode("");
-      setManagerOpen(false);
-      setTab("manager");
-      setNotice(appStrings.actions.openManager);
-      if (session) await loadViews(session, body.manager);
-    } catch {
-      setError(appStrings.messages.connectionError);
-    }
-  }
-
-  async function logoutManager() {
-    await fetch("/api/manager/session", { method: "DELETE" });
-    setManager(null);
-    setManagerRequests([]);
-    setTab("approved");
-  }
-
   async function decideRequest(id: string, status: RequestStatus) {
     setSavingId(id);
     setError(null);
@@ -539,15 +532,9 @@ export function AttendanceApp() {
           <Title order={1}>{appStrings.title}</Title>
           <p className="app-subtitle">{appStrings.subtitle}</p>
         </div>
-        {manager ? (
-          <Button variant="subtle" onClick={logoutManager}>
-            {appStrings.actions.logout}
-          </Button>
-        ) : (
-          <Button variant="light" onClick={() => setManagerOpen(true)}>
-            {appStrings.actions.openManager}
-          </Button>
-        )}
+        <Text size="sm" c="dimmed">
+          {identityName}
+        </Text>
       </header>
 
       {loading ? (
@@ -814,31 +801,35 @@ export function AttendanceApp() {
       </Tabs>
 
       <Modal
-        opened={managerOpen}
-        onClose={() => setManagerOpen(false)}
-        title={appStrings.actions.openManager}
+        opened={!identityName}
+        onClose={() => undefined}
+        title={appStrings.identity.title}
         centered
+        withCloseButton={false}
+        closeOnEscape={false}
+        closeOnClickOutside={false}
       >
-        <form className="request-form" onSubmit={loginManager}>
-          <Select
-            label={appStrings.actions.managerName}
-            data={appStrings.managerNames.map((name) => ({
-              value: name,
-              label: name,
-            }))}
-            value={managerName}
-            onChange={(value) => value && setManagerName(value)}
+        <form className="request-form" onSubmit={enterApp}>
+          {error ? (
+            <Alert color="red" role="alert">
+              {error}
+            </Alert>
+          ) : null}
+          <Text>{appStrings.identity.prompt}</Text>
+          <TextInput
+            label={appStrings.identity.name}
+            placeholder={appStrings.identity.placeholder}
+            value={identityNameInput}
+            onChange={(event) =>
+              setIdentityNameInput(event.currentTarget.value)
+            }
+            autoComplete="name"
+            autoFocus
             required
           />
-          <PasswordInput
-            label={appStrings.actions.managerCode}
-            description={appStrings.actions.managerCodeHint}
-            value={managerCode}
-            onChange={(event) => setManagerCode(event.currentTarget.value)}
-            autoComplete="current-password"
-            required
-          />
-          <Button type="submit">{appStrings.actions.unlock}</Button>
+          <Button type="submit" loading={identifying}>
+            {appStrings.actions.enter}
+          </Button>
         </form>
       </Modal>
     </main>

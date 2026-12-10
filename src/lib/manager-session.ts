@@ -6,14 +6,12 @@ import {
   managerCookieName,
   managerSessionSeconds,
   readManagerSessionToken,
-  verifyManagerAccessCode,
 } from "@/lib/manager-auth-core";
 
 export {
   createManagerSessionToken,
   managerCookieName,
   readManagerSessionToken,
-  verifyManagerAccessCode,
 };
 
 export function setManagerCookie(response: NextResponse, token: string) {

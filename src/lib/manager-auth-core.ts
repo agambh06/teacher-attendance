@@ -11,16 +11,6 @@ function getSigningSecret() {
   return secret && secret.length >= 32 ? secret : null;
 }
 
-export function verifyManagerAccessCode(code: string) {
-  const expected = process.env.MANAGER_ACCESS_CODE;
-  if (!expected || expected.length < 12) return false;
-
-  const suppliedBuffer = Buffer.from(code, "utf8");
-  const expectedBuffer = Buffer.from(expected, "utf8");
-  if (suppliedBuffer.length !== expectedBuffer.length) return false;
-  return timingSafeEqual(suppliedBuffer, expectedBuffer);
-}
-
 function sign(value: string, secret: string) {
   return createHmac("sha256", secret).update(value).digest("base64url");
 }
