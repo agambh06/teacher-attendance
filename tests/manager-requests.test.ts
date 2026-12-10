@@ -65,10 +65,26 @@ describe("manager requests API", () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({
       error: "storage_unavailable",
+      diagnostic: "database_PGRST205",
     });
     expect(console.error).toHaveBeenCalledWith(
       "manager_requests_get_failed",
       expect.objectContaining({ code: "PGRST205" }),
     );
+  });
+
+  it("identifies missing server configuration without exposing secret values", async () => {
+    createSupabaseAdminClient.mockImplementation(() => {
+      throw new Error("Supabase server configuration is missing");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await GET();
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "storage_unavailable",
+      diagnostic: "configuration_missing",
+    });
   });
 });

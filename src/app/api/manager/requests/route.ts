@@ -10,6 +10,19 @@ import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function storageDiagnostic(error: unknown) {
+  if (
+    error instanceof Error &&
+    error.message === "Supabase server configuration is missing"
+  ) {
+    return "configuration_missing";
+  }
+  if (typeof error === "object" && error !== null && "code" in error) {
+    return `database_${String(error.code)}`;
+  }
+  return "storage_error";
+}
+
 async function getManager() {
   const jar = await cookies();
   return readManagerSessionToken(jar.get(managerCookieName)?.value);
@@ -36,7 +49,10 @@ export async function GET() {
           ? String(error.code)
           : undefined,
     });
-    return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
+    return NextResponse.json(
+      { error: "storage_unavailable", diagnostic: storageDiagnostic(error) },
+      { status: 503 },
+    );
   }
 }
 
