@@ -584,13 +584,16 @@ Before considering a frontend coding task complete:
 1. Run Biome.
 2. Run the relevant TypeScript type check.
 3. Run relevant automated tests if they exist.
-4. Run/build the frontend when practical.
-5. Fix errors introduced by the changes.
-6. Remove unused code and imports.
-7. Verify user-facing strings are not unnecessarily hardcoded.
-8. Verify existing types/components/hooks/services were reused when appropriate.
-9. Verify the implementation follows the existing architecture.
-10. Verify the requested behavior actually works.
+4. For new or changed behavior, add or update automated tests that cover
+   the expected behavior and its relevant failure cases. Do not rely only
+   on pre-existing tests passing.
+5. Run/build the frontend when practical.
+6. Fix errors introduced by the changes.
+7. Remove unused code and imports.
+8. Verify user-facing strings are not unnecessarily hardcoded.
+9. Verify existing types/components/hooks/services were reused when appropriate.
+10. Verify the implementation follows the existing architecture.
+11. Verify the requested behavior actually works.
 
 Do not claim a command passed unless it was actually executed successfully.
 

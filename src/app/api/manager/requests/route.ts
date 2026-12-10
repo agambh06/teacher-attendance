@@ -27,7 +27,15 @@ export async function GET() {
       .order("created_at", { ascending: false });
     if (error) throw error;
     return NextResponse.json({ requests: data ?? [] });
-  } catch {
+  } catch (error) {
+    console.error("manager_requests_get_failed", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : String(error),
+      code:
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : undefined,
+    });
     return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
   }
 }
