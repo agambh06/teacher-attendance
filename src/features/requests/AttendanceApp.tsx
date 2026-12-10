@@ -18,16 +18,20 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { EmptyState } from "@/features/requests/components/EmptyState";
+import { RequestCard } from "@/features/requests/components/RequestCard";
+import { useAnonymousSession } from "@/features/requests/hooks/useAnonymousSession";
+import { useAttendanceData } from "@/features/requests/hooks/useAttendanceData";
+import {
+  clearManagerSession,
+  createManagerSession,
+} from "@/features/requests/services";
 import { appStrings, type RequestStatus } from "@/features/requests/strings";
-import type {
-  ApprovedExit,
-  RequestDraft,
-  RequestRecord,
-} from "@/features/requests/types";
+import type { RequestDraft } from "@/features/requests/types";
+import { formatDate, groupByExitDate } from "@/features/requests/utils";
 import { todayInJerusalem } from "@/lib/request-validation";
-import { createBrowserSupabaseClient } from "@/lib/supabase-client";
 
 type AppTab = "new" | "mine" | "approved" | "manager";
 type Manager = { name: string };
@@ -43,133 +47,15 @@ const emptyDraft: RequestDraft = {
   note: "",
 };
 
-function formatDate(value: string, includeWeekday = false) {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return new Intl.DateTimeFormat("he-IL", {
-    ...(includeWeekday ? { weekday: "long" as const } : {}),
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }).format(date);
-}
-
-function groupByExitDate<T extends { exit_date: string }>(rows: T[]) {
-  const days = new Map<string, T[]>();
-  for (const row of rows) {
-    const entries = days.get(row.exit_date) ?? [];
-    entries.push(row);
-    days.set(row.exit_date, entries);
-  }
-  return [...days.entries()].sort(([left], [right]) =>
-    left.localeCompare(right),
-  );
-}
-
-function responseError(responseStatus: number) {
-  if (responseStatus === 401 || responseStatus === 403)
-    return appStrings.messages.unauthorized;
-  return appStrings.messages.saveError;
-}
-
-function StatusBadge({ status }: { status: RequestStatus }) {
-  const color =
-    status === "approved" ? "green" : status === "rejected" ? "red" : "yellow";
-  return <Badge color={color}>{appStrings.statuses[status]}</Badge>;
-}
-
-function RequestCard({
-  request,
-  manager,
-  onCancel,
-  onDecide,
-  saving,
-}: {
-  request: RequestRecord;
-  manager: boolean;
-  onCancel?: (id: string) => void;
-  onDecide?: (id: string, status: RequestStatus) => void;
-  saving: boolean;
-}) {
-  return (
-    <Card withBorder radius="md" padding="md" className="request-card">
-      <div className="request-card-header">
-        <div>
-          <Text fw={700} size="lg">
-            {request.teacher}
-          </Text>
-          <Text c="dimmed" size="sm">
-            {request.kind}
-            {request.covered ? ` · ${request.covered}` : ""}
-          </Text>
-        </div>
-        <StatusBadge status={request.status} />
-      </div>
-      <Text size="sm" c="dimmed">
-        {formatDate(request.cover_date, true)} · {request.cover_time}
-      </Text>
-      <Text size="sm">
-        {appStrings.board.exitFor}: {formatDate(request.exit_date, true)}
-      </Text>
-      {request.note ? <Text size="sm">{request.note}</Text> : null}
-      {manager && request.manager_name ? (
-        <Text size="xs" c="dimmed">
-          {appStrings.board.changedBy}: {request.manager_name}
-        </Text>
-      ) : null}
-      <div className="manager-actions">
-        {manager && onDecide ? (
-          request.status === "pending" ? (
-            <>
-              <Button
-                color="green"
-                loading={saving}
-                onClick={() => onDecide(request.id, "approved")}
-              >
-                {appStrings.actions.approve}
-              </Button>
-              <Button
-                color="red"
-                variant="light"
-                loading={saving}
-                onClick={() => onDecide(request.id, "rejected")}
-              >
-                {appStrings.actions.reject}
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="subtle"
-              loading={saving}
-              onClick={() => onDecide(request.id, "pending")}
-            >
-              {appStrings.actions.undo}
-            </Button>
-          )
-        ) : null}
-        {!manager && request.status === "pending" && onCancel ? (
-          <Button
-            variant="subtle"
-            color="red"
-            loading={saving}
-            onClick={() => onCancel(request.id)}
-          >
-            {appStrings.actions.cancel}
-          </Button>
-        ) : null}
-      </div>
-    </Card>
-  );
-}
-
-function EmptyState({ children }: { children: string }) {
-  return <div className="empty-state">{children}</div>;
-}
-
 export function AttendanceApp() {
-  const [client, setClient] = useState<SupabaseClient | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [configMissing, setConfigMissing] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const {
+    client,
+    session,
+    configMissing,
+    loading,
+    error: authError,
+  } = useAnonymousSession();
   const [tab, setTab] = useState<AppTab>("new");
   const [manager, setManager] = useState<Manager | null>(null);
   const [identityName, setIdentityName] = useState("");
@@ -181,13 +67,22 @@ export function AttendanceApp() {
   const [coveredChoice, setCoveredChoice] = useState("");
   const [coveredOther, setCoveredOther] = useState("");
   const [draft, setDraft] = useState<RequestDraft>(emptyDraft);
-  const [mineRequests, setMineRequests] = useState<RequestRecord[]>([]);
-  const [managerRequests, setManagerRequests] = useState<RequestRecord[]>([]);
-  const [approvedExits, setApprovedExits] = useState<ApprovedExit[]>([]);
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const {
+    requestsQuery,
+    approvedExitsQuery,
+    createMutation,
+    cancelMutation,
+    decideMutation,
+  } = useAttendanceData(session, identityName, Boolean(manager));
+  const managerRequests = manager ? (requestsQuery.data ?? []) : [];
+  const mineRequests = manager ? [] : (requestsQuery.data ?? []);
+  const approvedExits = approvedExitsQuery.data ?? [];
+  const dataError =
+    requestsQuery.error?.message ?? approvedExitsQuery.error?.message ?? null;
+  const visibleError = error ?? dataError ?? authError;
 
   const resolvedTeacher =
     teacherChoice === "__other" ? teacherOther.trim() : teacherChoice;
@@ -211,48 +106,7 @@ export function AttendanceApp() {
     [approvedExits],
   );
 
-  const loadViews = useCallback(
-    async (activeSession: Session, activeManager: Manager | null) => {
-      const headers = { Authorization: `Bearer ${activeSession.access_token}` };
-      const [requestsResponse, approvedResponse] = await Promise.all([
-        fetch(activeManager ? "/api/manager/requests" : "/api/requests", {
-          headers,
-          cache: "no-store",
-        }),
-        fetch("/api/approved", { headers, cache: "no-store" }),
-      ]);
-
-      if (requestsResponse.ok) {
-        const body = (await requestsResponse.json()) as {
-          requests: RequestRecord[];
-        };
-        if (activeManager) setManagerRequests(body.requests ?? []);
-        else setMineRequests(body.requests ?? []);
-      } else {
-        throw new Error(responseError(requestsResponse.status));
-      }
-
-      if (approvedResponse.ok) {
-        const body = (await approvedResponse.json()) as {
-          approvedExits: ApprovedExit[];
-        };
-        setApprovedExits(body.approvedExits ?? []);
-      } else {
-        throw new Error(responseError(approvedResponse.status));
-      }
-    },
-    [],
-  );
-
   useEffect(() => {
-    const browserClient = createBrowserSupabaseClient();
-    if (!browserClient) {
-      setConfigMissing(true);
-      setLoading(false);
-      return;
-    }
-
-    setClient(browserClient);
     const savedTeacher = window.localStorage.getItem("stay_hour_teacher") ?? "";
     if (savedTeacher) {
       if ((appStrings.teachers as readonly string[]).includes(savedTeacher))
@@ -263,68 +117,7 @@ export function AttendanceApp() {
       }
     }
     setDraft((current) => ({ ...current, coverDate: todayInJerusalem() }));
-
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { data: sessionData } = await browserClient.auth.getSession();
-        let activeSession = sessionData.session;
-        if (!activeSession) {
-          const { data, error: authError } =
-            await browserClient.auth.signInAnonymously();
-          if (authError) throw authError;
-          activeSession = data.session;
-        }
-        if (cancelled || !activeSession) return;
-        setSession(activeSession);
-        await browserClient.realtime.setAuth(activeSession.access_token);
-      } catch {
-        if (!cancelled) setError(appStrings.messages.signInError);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    const { data: authListener } = browserClient.auth.onAuthStateChange(
-      (_event, newSession) => {
-        if (newSession) {
-          setSession(newSession);
-          void browserClient.realtime.setAuth(newSession.access_token);
-        }
-      },
-    );
-
-    return () => {
-      cancelled = true;
-      authListener.subscription.unsubscribe();
-    };
   }, []);
-
-  useEffect(() => {
-    if (!session || !identityName) return;
-    let active = true;
-    void loadViews(session, manager).catch((loadError: unknown) => {
-      if (active)
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : appStrings.messages.connectionError,
-        );
-    });
-    return () => {
-      active = false;
-    };
-  }, [identityName, loadViews, manager, session]);
-
-  useEffect(() => {
-    if (!manager || !session) return;
-    const timer = window.setInterval(() => {
-      void loadViews(session, manager).catch(() =>
-        setError(appStrings.messages.connectionError),
-      );
-    }, 7000);
-    return () => window.clearInterval(timer);
-  }, [loadViews, manager, session]);
 
   useEffect(() => {
     if (!client || !session) return;
@@ -334,16 +127,22 @@ export function AttendanceApp() {
         "postgres_changes",
         { event: "*", schema: "public", table: "approved_exits" },
         () => {
-          void loadViews(session, manager).catch(() =>
-            setError(appStrings.messages.connectionError),
-          );
+          void queryClient.invalidateQueries({
+            queryKey: ["attendance", "approved-exits", session.user.id],
+          });
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          void queryClient.invalidateQueries({
+            queryKey: ["attendance", "approved-exits", session.user.id],
+          });
+        }
+      });
     return () => {
       void client.removeChannel(channel);
     };
-  }, [client, loadViews, manager, session]);
+  }, [client, queryClient, session]);
 
   useEffect(() => {
     if (!notice) return;
@@ -369,27 +168,14 @@ export function AttendanceApp() {
 
     setIdentifying(true);
     try {
-      await fetch("/api/manager/session", { method: "DELETE" });
+      await clearManagerSession();
+      queryClient.removeQueries({ queryKey: ["attendance"] });
       setManager(null);
-      setManagerRequests([]);
       const isManager = appStrings.managerNames.includes(
         name as (typeof appStrings.managerNames)[number],
       );
       if (isManager) {
-        const response = await fetch("/api/manager/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name }),
-        });
-        if (!response.ok) {
-          setError(
-            response.status === 401
-              ? appStrings.messages.managerDenied
-              : appStrings.messages.connectionError,
-          );
-          return;
-        }
-        const body = (await response.json()) as { manager: Manager };
+        const body = await createManagerSession(name);
         setManager(body.manager);
         setTab("manager");
       } else {
@@ -435,20 +221,8 @@ export function AttendanceApp() {
       return;
     }
 
-    setSubmitting(true);
     try {
-      const response = await fetch("/api/requests", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) throw new Error(responseError(response.status));
-      const body = (await response.json()) as { request: RequestRecord };
-      if (manager) setManagerRequests((items) => [body.request, ...items]);
-      else setMineRequests((items) => [body.request, ...items]);
+      await createMutation.mutateAsync(payload);
       window.localStorage.setItem("stay_hour_teacher", payload.teacher);
       setNotice(appStrings.messages.success);
       setError(null);
@@ -462,25 +236,14 @@ export function AttendanceApp() {
           ? submitError.message
           : appStrings.messages.saveError,
       );
-    } finally {
-      setSubmitting(false);
     }
   }
 
   async function cancelRequest(id: string) {
     if (!session) return;
-    setSavingId(id);
     setError(null);
     try {
-      const response = await fetch(`/api/requests/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${session.access_token}` },
-      });
-      if (!response.ok) throw new Error(responseError(response.status));
-      setMineRequests((items) => items.filter((request) => request.id !== id));
-      setManagerRequests((items) =>
-        items.filter((request) => request.id !== id),
-      );
+      await cancelMutation.mutateAsync(id);
       setNotice(appStrings.messages.cancelled);
     } catch (cancelError) {
       setError(
@@ -488,22 +251,13 @@ export function AttendanceApp() {
           ? cancelError.message
           : appStrings.messages.saveError,
       );
-    } finally {
-      setSavingId(null);
     }
   }
 
   async function decideRequest(id: string, status: RequestStatus) {
-    setSavingId(id);
     setError(null);
     try {
-      const response = await fetch("/api/manager/requests", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, status }),
-      });
-      if (!response.ok) throw new Error(responseError(response.status));
-      if (session && manager) await loadViews(session, manager);
+      await decideMutation.mutateAsync({ id, status });
       setNotice(appStrings.messages.decided);
     } catch (decisionError) {
       setError(
@@ -511,8 +265,6 @@ export function AttendanceApp() {
           ? decisionError.message
           : appStrings.messages.saveError,
       );
-    } finally {
-      setSavingId(null);
     }
   }
 
@@ -537,14 +289,16 @@ export function AttendanceApp() {
         </Text>
       </header>
 
-      {loading ? (
+      {loading ||
+      (Boolean(identityName) &&
+        (requestsQuery.isLoading || approvedExitsQuery.isLoading)) ? (
         <Group justify="center" py="xl">
           <Loader aria-label={appStrings.messages.loading} />
         </Group>
       ) : null}
-      {error ? (
+      {visibleError ? (
         <Alert color="red" mb="md" role="alert">
-          {error}
+          {visibleError}
         </Alert>
       ) : null}
       {notice ? (
@@ -679,7 +433,7 @@ export function AttendanceApp() {
               />
               <Button
                 type="submit"
-                loading={submitting}
+                loading={createMutation.isPending}
                 disabled={loading || configMissing || !session}
               >
                 {appStrings.actions.submit}
@@ -700,7 +454,10 @@ export function AttendanceApp() {
                     request={request}
                     manager={false}
                     onCancel={cancelRequest}
-                    saving={savingId === request.id}
+                    saving={
+                      cancelMutation.isPending &&
+                      cancelMutation.variables === request.id
+                    }
                   />
                 ))
             ) : (
@@ -783,7 +540,10 @@ export function AttendanceApp() {
                         request={request}
                         manager
                         onDecide={decideRequest}
-                        saving={savingId === request.id}
+                        saving={
+                          decideMutation.isPending &&
+                          decideMutation.variables?.id === request.id
+                        }
                       />
                     ))}
                   </section>

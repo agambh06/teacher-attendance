@@ -179,6 +179,11 @@ Keep React components focused and maintainable.
 - Avoid storing values in state when they can be derived from existing state
   or props.
 - Do not place large mock datasets inside components.
+- Keep screen components focused on composition. Move substantial feature
+  state and behavior into focused hooks and feature logic, and extract
+  meaningful UI sections into feature-local components.
+- Avoid combining authentication, server communication, form state,
+  transformations, subscriptions, and unrelated rendering in one component.
 
 Before creating a reusable component, check whether an equivalent or
 similar component already exists.
@@ -379,6 +384,9 @@ should generally live outside purely presentational components.
 
 Do not extract trivial logic into hooks merely to follow a pattern.
 
+Keep server state separate from form and presentation state. Prefer a feature
+hook when it coordinates related queries, mutations, or lifecycle behavior.
+
 Use separation when it improves readability, reuse, or testability.
 
 ---
@@ -411,6 +419,9 @@ when the complexity justifies the layers.
 Do not duplicate the same API request implementation across components.
 
 Do not silently replace real backend integration with mock data.
+
+Keep browser API requests in typed feature service modules. Components should
+call hooks or services rather than constructing raw `fetch` requests inline.
 
 ---
 
@@ -447,9 +458,57 @@ Hooks should have clear responsibilities and strongly typed inputs/outputs.
 
 Reuse existing hooks before creating similar ones.
 
+Use TanStack Query hooks for non-trivial remote server state. Keep simple,
+short-lived local UI state in React state instead of wrapping it in a query.
+
+## 13. Server State Management with TanStack Query
+
+- Use `useQuery` for remote reads and `useMutation` for remote writes.
+- Define reusable, strongly typed query keys close to the feature that owns
+  them.
+- Include the user, role, tenant, or other authorization scope in keys when
+  it affects the returned data. Never share privileged and regular-user
+  results in the same cache entry.
+- Invalidate the narrowest affected query keys after successful mutations.
+  Avoid invalidating the entire cache or unrelated features.
+- Do not mirror query results into `useState` without a specific UI need.
+- Configure retry, stale time, focus refetch, and background refetch
+  intentionally, especially for authorization and write operations.
+- Clear or remove relevant cached data when identity or authorization scope
+  changes.
+- Pass TanStack Query's `AbortSignal` through the service layer to `fetch`
+  where supported.
+
+## 14. Side Effects and Asynchronous Request Lifecycle
+
+- Do not use `useEffect` as the default mechanism for fetching server data;
+  model remote reads declaratively with TanStack Query.
+- Use effects for actual external synchronization such as auth listeners,
+  browser APIs, and realtime subscriptions.
+- Clean up listeners, subscriptions, and timers when dependencies change or
+  the component unmounts.
+- Prevent stale asynchronous work from overwriting newer identity or query
+  state. Prefer query cancellation and authorization-scoped keys.
+- Handle loading, errors, retries, and authorization transitions explicitly.
+
+## 15. Polling and Realtime Subscriptions
+
+- Use polling only when the product needs periodic freshness and choose an
+  interval based on that need. Prefer TanStack Query's declarative polling.
+- Do not poll and subscribe to the same data unless one is an intentional
+  fallback with a documented reason.
+- Use realtime events to invalidate the smallest affected query rather than
+  refetching unrelated feature data.
+- Avoid background polling when the page is hidden unless required by the
+  workflow.
+- Handle subscription status and reconnects so missed events lead to a
+  targeted refresh.
+- Do not weaken row-level security or expose privileged credentials to the
+  browser to enable realtime updates.
+
 ---
 
-## 13. Constants
+## 16. Constants
 
 Avoid unexplained magic values when they represent meaningful reusable
 configuration or domain concepts.
@@ -464,11 +523,13 @@ Shared constants should only be shared when genuinely used across features.
 
 ---
 
-## 14. Project Structure
+## 17. Project Structure
 
 Respect the existing frontend architecture.
 
 - Keep feature-specific code close to the feature that owns it.
+- Keep related components, hooks, services, utilities, and types within their
+  feature folder unless they are genuinely shared.
 - Put genuinely shared code in shared locations.
 - Do not move code into shared folders merely because it might be reused later.
 - Reuse existing modules instead of creating duplicates.
@@ -480,7 +541,7 @@ Prefer locality until code is genuinely shared.
 
 ---
 
-## 15. Imports
+## 18. Imports
 
 Keep imports clean and consistent.
 
@@ -496,7 +557,7 @@ Do not create duplicate helper modules just to avoid importing an existing one.
 
 ---
 
-## 16. Accessibility and Semantics
+## 19. Accessibility and Semantics
 
 Do not ignore accessibility.
 
@@ -514,7 +575,7 @@ need to think about semantics and accessibility.
 
 ---
 
-## 17. Dependencies
+## 20. Dependencies
 
 Do not add a new frontend dependency unless it provides clear value and the
 existing stack cannot reasonably solve the requirement.
@@ -526,11 +587,15 @@ Before adding a dependency:
 3. Check whether an existing utility can solve it.
 4. Consider whether a small implementation is simpler than another dependency.
 
+TanStack Query is the standard dependency for non-trivial server state in this
+application. Reuse the configured provider and feature hooks; do not add a
+second server-state library.
+
 Never introduce another UI library without explicit approval.
 
 ---
 
-## 18. Biome
+## 21. Biome
 
 Biome is the formatter and linter for the project.
 
@@ -577,7 +642,7 @@ explicitly requested.
 
 ---
 
-## 19. Validation
+## 22. Validation
 
 Before considering a frontend coding task complete:
 
@@ -594,6 +659,13 @@ Before considering a frontend coding task complete:
 9. Verify existing types/components/hooks/services were reused when appropriate.
 10. Verify the implementation follows the existing architecture.
 11. Verify the requested behavior actually works.
+12. Review query keys for user and role isolation, and check invalidation is
+    targeted.
+13. Review effects for justified external synchronization and cleanup.
+14. Review polling and realtime together for duplicate work, hidden-tab
+    traffic, reconnect behavior, and stale data.
+15. Add or update tests for new and changed behavior, including relevant
+    authorization, mutation, loading, and failure cases.
 
 Do not claim a command passed unless it was actually executed successfully.
 
@@ -602,7 +674,7 @@ and why.
 
 ---
 
-## 20. Scope Discipline
+## 23. Scope Discipline
 
 Stay focused on the requested task.
 
@@ -623,7 +695,7 @@ Small cleanup directly related to modified code is acceptable.
 
 ---
 
-## 21. Completion Report
+## 24. Completion Report
 
 At the end of a frontend coding task, briefly report:
 
