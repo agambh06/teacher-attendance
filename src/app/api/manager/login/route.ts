@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { appStrings } from "@/features/requests/strings";
+import { resolveManagerName } from "@/lib/manager-name";
 import {
   createManagerSessionToken,
   setManagerCookie,
@@ -18,12 +18,9 @@ export async function POST(request: Request) {
   if (!body || typeof body !== "object")
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const value = body as Record<string, unknown>;
-  const name = typeof value.name === "string" ? value.name : "";
-  if (
-    !appStrings.managerNames.includes(
-      name as (typeof appStrings.managerNames)[number],
-    )
-  ) {
+  const name =
+    typeof value.name === "string" ? resolveManagerName(value.name) : undefined;
+  if (!name) {
     return NextResponse.json({ error: "manager_denied" }, { status: 401 });
   }
 

@@ -6,14 +6,15 @@ import {
   createRequest,
   decideRequest,
   fetchApprovedExits,
+  fetchManagerRequests,
   fetchRequests,
 } from "@/features/requests/services";
 import type { RequestStatus } from "@/features/requests/strings";
 import type { RequestDraft } from "@/features/requests/types";
 
 export const attendanceQueryKeys = {
-  requests: (userId: string, role: "teacher" | "manager") =>
-    ["attendance", "requests", userId, role] as const,
+  requests: (identity: string, role: "teacher" | "manager") =>
+    ["attendance", "requests", identity, role] as const,
   approvedExits: (userId: string) =>
     ["attendance", "approved-exits", userId] as const,
 };
@@ -21,23 +22,25 @@ export const attendanceQueryKeys = {
 export function useAttendanceData(
   session: Session | null,
   identityName: string,
-  isManager: boolean,
+  managerName?: string,
 ) {
   const queryClient = useQueryClient();
-  const enabled = Boolean(session && identityName);
-  const role = isManager ? "manager" : "teacher";
+  const requestsKey = managerName
+    ? attendanceQueryKeys.requests(managerName, "manager")
+    : attendanceQueryKeys.requests(session?.user.id ?? "", "teacher");
 
   const requestsQuery = useQuery({
-    queryKey: attendanceQueryKeys.requests(session?.user.id ?? "", role),
+    queryKey: requestsKey,
     queryFn: ({ signal }) => {
+      if (managerName) return fetchManagerRequests(signal);
       if (!session) throw new Error("Session is unavailable");
-      return fetchRequests(session, isManager, signal);
+      return fetchRequests(session, signal);
     },
-    enabled,
+    enabled: Boolean(managerName || (session && identityName)),
     retry: (failureCount, error) =>
       !(error instanceof ApiError && [401, 403].includes(error.status)) &&
       failureCount < 1,
-    refetchInterval: isManager ? 7000 : false,
+    refetchInterval: managerName ? 7000 : false,
     refetchIntervalInBackground: false,
   });
 
@@ -47,7 +50,7 @@ export function useAttendanceData(
       if (!session) throw new Error("Session is unavailable");
       return fetchApprovedExits(session, signal);
     },
-    enabled,
+    enabled: Boolean(session && identityName),
     retry: (failureCount, error) =>
       !(error instanceof ApiError && [401, 403].includes(error.status)) &&
       failureCount < 1,
@@ -58,12 +61,7 @@ export function useAttendanceData(
       if (!session) throw new Error("Session is unavailable");
       return createRequest(session, draft);
     },
-    onSuccess: async () => {
-      if (session)
-        await queryClient.invalidateQueries({
-          queryKey: attendanceQueryKeys.requests(session.user.id, role),
-        });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: requestsKey }),
   });
 
   const cancelMutation = useMutation({
@@ -71,26 +69,19 @@ export function useAttendanceData(
       if (!session) throw new Error("Session is unavailable");
       return cancelRequest(session, id);
     },
-    onSuccess: async () => {
-      if (session)
-        await queryClient.invalidateQueries({
-          queryKey: attendanceQueryKeys.requests(session.user.id, role),
-        });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: requestsKey }),
   });
 
   const decideMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: RequestStatus }) =>
       decideRequest(id, status),
     onSuccess: async () => {
-      if (!session) return;
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: attendanceQueryKeys.requests(session.user.id, "manager"),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: attendanceQueryKeys.approvedExits(session.user.id),
-        }),
+        queryClient.invalidateQueries({ queryKey: requestsKey }),
+        session &&
+          queryClient.invalidateQueries({
+            queryKey: attendanceQueryKeys.approvedExits(session.user.id),
+          }),
       ]);
     },
   });

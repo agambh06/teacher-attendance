@@ -37,16 +37,19 @@ function userHeaders(session: Session) {
   return { Authorization: `Bearer ${session.access_token}` };
 }
 
-export async function fetchRequests(
-  session: Session,
-  isManager: boolean,
-  signal?: AbortSignal,
-) {
-  const body = await requestJson<RequestsResponse>(
-    isManager ? "/api/manager/requests" : "/api/requests",
-    { headers: userHeaders(session), signal },
-  );
-  return body.requests ?? [];
+export async function fetchRequests(session: Session, signal?: AbortSignal) {
+  const body = await requestJson<RequestsResponse>("/api/requests", {
+    headers: userHeaders(session),
+    signal,
+  });
+  return body.requests;
+}
+
+export async function fetchManagerRequests(signal?: AbortSignal) {
+  const body = await requestJson<RequestsResponse>("/api/manager/requests", {
+    signal,
+  });
+  return body.requests;
 }
 
 export async function fetchApprovedExits(

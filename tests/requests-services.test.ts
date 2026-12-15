@@ -8,6 +8,7 @@ import {
   createRequest,
   decideRequest,
   fetchApprovedExits,
+  fetchManagerRequests,
   fetchRequests,
 } from "../src/features/requests/services";
 
@@ -26,14 +27,11 @@ describe("request feature services", () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ requests }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchRequests(session, true)).resolves.toEqual(requests);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/manager/requests",
-      expect.objectContaining({
-        cache: "no-store",
-        headers: { Authorization: "Bearer test-token" },
-      }),
-    );
+    await expect(fetchManagerRequests()).resolves.toEqual(requests);
+    expect(fetchMock).toHaveBeenCalledWith("/api/manager/requests", {
+      cache: "no-store",
+      signal: undefined,
+    });
   });
 
   it("uses the user's authorized API for approved exits", async () => {
@@ -115,7 +113,7 @@ describe("request feature services", () => {
       .fn()
       .mockResolvedValue(Response.json({}, { status: 403 }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchRequests(session, false)).rejects.toMatchObject({
+    await expect(fetchRequests(session)).rejects.toMatchObject({
       status: 403,
     } satisfies Partial<ApiError>);
 

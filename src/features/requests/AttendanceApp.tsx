@@ -31,6 +31,7 @@ import {
 import { appStrings, type RequestStatus } from "@/features/requests/strings";
 import type { RequestDraft } from "@/features/requests/types";
 import { formatDate, groupByExitDate } from "@/features/requests/utils";
+import { resolveManagerName } from "@/lib/manager-name";
 import { todayInJerusalem } from "@/lib/request-validation";
 
 type AppTab = "new" | "mine" | "approved" | "manager";
@@ -76,13 +77,22 @@ export function AttendanceApp() {
     createMutation,
     cancelMutation,
     decideMutation,
-  } = useAttendanceData(session, identityName, Boolean(manager));
-  const managerRequests = manager ? (requestsQuery.data ?? []) : [];
+  } = useAttendanceData(session, identityName, manager?.name);
+  const managerRequests =
+    manager && requestsQuery.isSuccess ? requestsQuery.data : [];
   const mineRequests = manager ? [] : (requestsQuery.data ?? []);
   const approvedExits = approvedExitsQuery.data ?? [];
   const dataError =
     requestsQuery.error?.message ?? approvedExitsQuery.error?.message ?? null;
-  const visibleError = error ?? dataError ?? authError;
+  const onManagerBoard = tab === "manager" && Boolean(manager);
+  const visibleError = onManagerBoard
+    ? (error ?? requestsQuery.error?.message)
+    : (error ?? dataError ?? authError);
+  const showLoader = onManagerBoard
+    ? requestsQuery.isPending
+    : loading ||
+      (Boolean(identityName) &&
+        (requestsQuery.isLoading || approvedExitsQuery.isLoading));
 
   const resolvedTeacher =
     teacherChoice === "__other" ? teacherOther.trim() : teacherChoice;
@@ -171,11 +181,9 @@ export function AttendanceApp() {
       await clearManagerSession();
       queryClient.removeQueries({ queryKey: ["attendance"] });
       setManager(null);
-      const isManager = appStrings.managerNames.includes(
-        name as (typeof appStrings.managerNames)[number],
-      );
-      if (isManager) {
-        const body = await createManagerSession(name);
+      const managerName = resolveManagerName(name);
+      if (managerName) {
+        const body = await createManagerSession(managerName);
         setManager(body.manager);
         setTab("manager");
       } else {
@@ -289,9 +297,7 @@ export function AttendanceApp() {
         </Text>
       </header>
 
-      {loading ||
-      (Boolean(identityName) &&
-        (requestsQuery.isLoading || approvedExitsQuery.isLoading)) ? (
+      {showLoader ? (
         <Group justify="center" py="xl">
           <Loader aria-label={appStrings.messages.loading} />
         </Group>
@@ -306,7 +312,7 @@ export function AttendanceApp() {
           {notice}
         </Alert>
       ) : null}
-      {configMissing ? (
+      {configMissing && !onManagerBoard ? (
         <Alert color="yellow" mb="md">
           {appStrings.messages.needsConfig}
         </Alert>
@@ -548,13 +554,13 @@ export function AttendanceApp() {
                     ))}
                   </section>
                 ))
-              ) : (
+              ) : requestsQuery.isSuccess ? (
                 <EmptyState>
                   {managerFilter === "pending"
                     ? appStrings.empty.pending
                     : appStrings.empty.all}
                 </EmptyState>
-              )}
+              ) : null}
             </Stack>
           </Tabs.Panel>
         ) : null}
