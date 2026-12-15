@@ -107,3 +107,40 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "save_failed" }, { status: 503 });
   }
 }
+
+export async function DELETE(request: Request) {
+  const manager = await getManager();
+  if (!manager)
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  const id = body && typeof body === "object" && "id" in body ? body.id : null;
+  if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  )
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+
+  try {
+    const { error } = await createSupabaseAdminClient().rpc(
+      "set_request_decision",
+      {
+        p_request_id: id,
+        p_status: "deleted",
+        p_manager_name: manager.name,
+      },
+    );
+    if (error?.code === "P0002")
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (error) throw error;
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "delete_failed" }, { status: 503 });
+  }
+}

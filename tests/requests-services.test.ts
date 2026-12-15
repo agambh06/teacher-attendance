@@ -7,6 +7,7 @@ import {
   createManagerSession,
   createRequest,
   decideRequest,
+  deleteApprovedRequest,
   fetchApprovedExits,
   fetchManagerRequests,
   fetchRequests,
@@ -22,6 +23,20 @@ afterEach(() => {
 });
 
 describe("request feature services", () => {
+  it("sends approved request deletion to the manager endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(deleteApprovedRequest("request-1")).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/manager/requests",
+      expect.objectContaining({
+        method: "DELETE",
+        body: JSON.stringify({ id: "request-1" }),
+      }),
+    );
+  });
+
   it("uses the manager endpoint for manager-scoped request reads", async () => {
     const requests = [{ id: "request-1" }];
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ requests }));

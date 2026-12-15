@@ -14,7 +14,18 @@ vi.mock("@/lib/manager-session", () => ({
 }));
 vi.mock("@/lib/supabase-admin", () => ({ createSupabaseAdminClient }));
 
-import { GET } from "../src/app/api/manager/requests/route";
+import { DELETE, GET } from "../src/app/api/manager/requests/route";
+
+const approvedRequestId = "3291c97b-78ff-4571-bf2f-7ccdcafa9a4e";
+
+function deleteRequest(id: string) {
+  return DELETE(
+    new Request("http://localhost/api/manager/requests", {
+      method: "DELETE",
+      body: JSON.stringify({ id }),
+    }),
+  );
+}
 
 describe("manager requests API", () => {
   beforeEach(() => {
@@ -23,6 +34,40 @@ describe("manager requests API", () => {
       get: () => ({ value: "signed-manager-session" }),
     });
     readManagerSessionToken.mockReturnValue({ name: "ליאת בן חמו" });
+  });
+
+  it("deletes an approved request using the signed manager identity", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    createSupabaseAdminClient.mockReturnValue({ rpc });
+
+    const response = await deleteRequest(approvedRequestId);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("set_request_decision", {
+      p_request_id: approvedRequestId,
+      p_status: "deleted",
+      p_manager_name: "ליאת בן חמו",
+    });
+  });
+
+  it("rejects deletion without a manager session or a valid id", async () => {
+    expect((await deleteRequest("invalid")).status).toBe(400);
+    readManagerSessionToken.mockReturnValue(null);
+    expect((await deleteRequest(approvedRequestId)).status).toBe(401);
+    expect(createSupabaseAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing or no longer approved request", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: { code: "P0002" } });
+    createSupabaseAdminClient.mockReturnValue({ rpc });
+    expect((await deleteRequest(approvedRequestId)).status).toBe(404);
+  });
+
+  it("reports storage failures during deletion", async () => {
+    const rpc = vi.fn().mockResolvedValue({ error: { code: "XX000" } });
+    createSupabaseAdminClient.mockReturnValue({ rpc });
+    expect((await deleteRequest(approvedRequestId)).status).toBe(503);
   });
 
   it("returns all requests for a valid manager session", async () => {

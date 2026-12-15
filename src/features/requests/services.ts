@@ -88,6 +88,14 @@ export async function decideRequest(id: string, status: RequestStatus) {
   return body.request;
 }
 
+export async function deleteApprovedRequest(id: string) {
+  await requestJson<{ ok: boolean }>("/api/manager/requests", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+}
+
 export async function clearManagerSession() {
   await fetch("/api/manager/session", { method: "DELETE" });
 }

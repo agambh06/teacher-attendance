@@ -75,6 +75,9 @@ export const appStrings = {
     approve: "אישור",
     reject: "דחייה",
     undo: "החזרת הבקשה לממתינה",
+    delete: "מחיקת יציאה",
+    cancelDelete: "ביטול",
+    confirmDelete: "מחיקה לצמיתות",
     enter: "כניסה",
   },
   statuses: {
@@ -99,6 +102,7 @@ export const appStrings = {
     success: "הבקשה נשלחה",
     cancelled: "הבקשה בוטלה",
     decided: "ההחלטה נשמרה",
+    deleted: "היציאה נמחקה",
     managerDenied: "השם לא זוהה. בדקי את האיות ונסי שוב.",
     enterName: "יש להזין שם פרטי ושם משפחה.",
     saveError: "השמירה לא הצליחה, נסי שוב.",
@@ -113,6 +117,9 @@ export const appStrings = {
     placeholder: "שם פרטי ושם משפחה",
   },
   board: {
+    deleteTitle: "מחיקת יציאה מאושרת",
+    deleteConfirmation: (teacher: string, date: string) =>
+      `למחוק לצמיתות את הבקשה של ${teacher} ליציאה בתאריך ${date}? הבקשה תימחק גם מהבקשות של המורה.`,
     pending: "ממתינות",
     approved: "מאושרות",
     all: "הכול",

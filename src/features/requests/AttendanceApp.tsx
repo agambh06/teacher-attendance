@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ActionIcon,
   Alert,
   Badge,
   Button,
@@ -29,7 +30,7 @@ import {
   createManagerSession,
 } from "@/features/requests/services";
 import { appStrings, type RequestStatus } from "@/features/requests/strings";
-import type { RequestDraft } from "@/features/requests/types";
+import type { ApprovedExit, RequestDraft } from "@/features/requests/types";
 import { formatDate, groupByExitDate } from "@/features/requests/utils";
 import { resolveManagerName } from "@/lib/manager-name";
 import { todayInJerusalem } from "@/lib/request-validation";
@@ -70,6 +71,7 @@ export function AttendanceApp() {
   const [draft, setDraft] = useState<RequestDraft>(emptyDraft);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [exitToDelete, setExitToDelete] = useState<ApprovedExit | null>(null);
 
   const {
     requestsQuery,
@@ -77,6 +79,7 @@ export function AttendanceApp() {
     createMutation,
     cancelMutation,
     decideMutation,
+    deleteMutation,
   } = useAttendanceData(session, identityName, manager?.name);
   const managerRequests =
     manager && requestsQuery.isSuccess ? requestsQuery.data : [];
@@ -274,6 +277,23 @@ export function AttendanceApp() {
           : appStrings.messages.saveError,
       );
     }
+  }
+
+  async function confirmDeleteExit() {
+    if (!exitToDelete) return;
+    try {
+      await deleteMutation.mutateAsync(exitToDelete.request_id);
+      setExitToDelete(null);
+      setNotice(appStrings.messages.deleted);
+    } catch {
+      // The confirmation dialog displays the mutation error.
+    }
+  }
+
+  function closeDeleteDialog() {
+    if (deleteMutation.isPending) return;
+    setExitToDelete(null);
+    deleteMutation.reset();
   }
 
   const extendedTeacherOptions = [
@@ -493,9 +513,38 @@ export function AttendanceApp() {
                     >
                       <Group justify="space-between" align="center">
                         <Text fw={700}>{exit.teacher}</Text>
-                        <Badge color="green">
-                          {appStrings.statuses.approved}
-                        </Badge>
+                        <Group gap="xs">
+                          <Badge color="green">
+                            {appStrings.statuses.approved}
+                          </Badge>
+                          {manager ? (
+                            <ActionIcon
+                              color="red"
+                              variant="subtle"
+                              size="lg"
+                              aria-label={appStrings.actions.delete}
+                              title={appStrings.actions.delete}
+                              onClick={() => {
+                                deleteMutation.reset();
+                                setExitToDelete(exit);
+                              }}
+                            >
+                              <svg
+                                aria-hidden="true"
+                                width="20"
+                                height="20"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6M14 10v6" />
+                              </svg>
+                            </ActionIcon>
+                          ) : null}
+                        </Group>
                       </Group>
                     </Card>
                   ))}
@@ -565,6 +614,48 @@ export function AttendanceApp() {
           </Tabs.Panel>
         ) : null}
       </Tabs>
+
+      <Modal
+        opened={Boolean(exitToDelete)}
+        onClose={closeDeleteDialog}
+        title={appStrings.board.deleteTitle}
+        centered
+        closeOnClickOutside={!deleteMutation.isPending}
+        closeOnEscape={!deleteMutation.isPending}
+        withCloseButton={!deleteMutation.isPending}
+      >
+        {exitToDelete ? (
+          <Stack>
+            <Text>
+              {appStrings.board.deleteConfirmation(
+                exitToDelete.teacher,
+                formatDate(exitToDelete.exit_date, true),
+              )}
+            </Text>
+            {deleteMutation.error ? (
+              <Alert color="red" role="alert">
+                {deleteMutation.error.message}
+              </Alert>
+            ) : null}
+            <Group justify="flex-end">
+              <Button
+                variant="default"
+                onClick={closeDeleteDialog}
+                disabled={deleteMutation.isPending}
+              >
+                {appStrings.actions.cancelDelete}
+              </Button>
+              <Button
+                color="red"
+                loading={deleteMutation.isPending}
+                onClick={confirmDeleteExit}
+              >
+                {appStrings.actions.confirmDelete}
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
 
       <Modal
         opened={!identityName}

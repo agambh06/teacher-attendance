@@ -5,6 +5,7 @@ import {
   cancelRequest,
   createRequest,
   decideRequest,
+  deleteApprovedRequest,
   fetchApprovedExits,
   fetchManagerRequests,
   fetchRequests,
@@ -86,11 +87,24 @@ export function useAttendanceData(
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: deleteApprovedRequest,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: requestsKey }),
+        queryClient.invalidateQueries({
+          queryKey: ["attendance", "approved-exits"],
+        }),
+      ]);
+    },
+  });
+
   return {
     requestsQuery,
     approvedExitsQuery,
     createMutation,
     cancelMutation,
     decideMutation,
+    deleteMutation,
   };
 }
