@@ -1,4 +1,5 @@
-import { Badge, Button, Card, Text } from "@mantine/core";
+import { Badge, Button, Card, Group, Text } from "@mantine/core";
+import { DeleteExitButton } from "@/features/requests/components/DeleteExitButton";
 import { appStrings, type RequestStatus } from "@/features/requests/strings";
 import type { RequestRecord } from "@/features/requests/types";
 import { formatDate } from "@/features/requests/utils";
@@ -14,12 +15,14 @@ export function RequestCard({
   manager,
   onCancel,
   onDecide,
+  onDelete,
   saving,
 }: {
   request: RequestRecord;
   manager: boolean;
   onCancel?: (id: string) => void;
   onDecide?: (id: string, status: RequestStatus) => void;
+  onDelete?: () => void;
   saving: boolean;
 }) {
   return (
@@ -34,7 +37,10 @@ export function RequestCard({
             {request.covered ? ` · ${request.covered}` : ""}
           </Text>
         </div>
-        <StatusBadge status={request.status} />
+        <Group gap="xs">
+          <StatusBadge status={request.status} />
+          {onDelete ? <DeleteExitButton onClick={onDelete} /> : null}
+        </Group>
       </div>
       <Text size="sm" c="dimmed">
         {formatDate(request.cover_date, true)} · {request.cover_time}

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ActionIcon,
   Alert,
   Badge,
   Button,
@@ -21,6 +20,7 @@ import {
 } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { DeleteExitButton } from "@/features/requests/components/DeleteExitButton";
 import { EmptyState } from "@/features/requests/components/EmptyState";
 import { RequestCard } from "@/features/requests/components/RequestCard";
 import { useAnonymousSession } from "@/features/requests/hooks/useAnonymousSession";
@@ -31,11 +31,15 @@ import {
 } from "@/features/requests/services";
 import { appStrings, type RequestStatus } from "@/features/requests/strings";
 import type { ApprovedExit, RequestDraft } from "@/features/requests/types";
-import { formatDate, groupByExitDate } from "@/features/requests/utils";
+import {
+  formatDate,
+  groupByExitDate,
+  isRequestInHistory,
+} from "@/features/requests/utils";
 import { resolveManagerName } from "@/lib/manager-name";
 import { todayInJerusalem } from "@/lib/request-validation";
 
-type AppTab = "new" | "mine" | "approved" | "manager";
+type AppTab = "new" | "mine" | "approved" | "manager" | "history";
 type Manager = { name: string };
 type ManagerFilter = "pending" | "approved" | "all";
 
@@ -72,6 +76,7 @@ export function AttendanceApp() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [exitToDelete, setExitToDelete] = useState<ApprovedExit | null>(null);
+  const [today, setToday] = useState(todayInJerusalem);
 
   const {
     requestsQuery,
@@ -106,18 +111,48 @@ export function AttendanceApp() {
     : mineRequests;
   const filteredManagerRequests = useMemo(() => {
     const filtered = managerRequests.filter(
-      (request) => managerFilter === "all" || request.status === managerFilter,
+      (request) =>
+        !isRequestInHistory(request.exit_date, today) &&
+        (managerFilter === "all" || request.status === managerFilter),
     );
     return filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [managerFilter, managerRequests]);
+  }, [managerFilter, managerRequests, today]);
   const managerRequestsByDay = useMemo(
     () => groupByExitDate(filteredManagerRequests),
     [filteredManagerRequests],
   );
   const approvedExitsByDay = useMemo(
-    () => groupByExitDate(approvedExits),
-    [approvedExits],
+    () =>
+      groupByExitDate(
+        approvedExits.filter(
+          (exit) => !isRequestInHistory(exit.exit_date, today),
+        ),
+      ),
+    [approvedExits, today],
   );
+  const activeRequestRows = requestRows.filter(
+    (request) => !isRequestInHistory(request.exit_date, today),
+  );
+  const historyRows = (manager ? managerRequests : mineRequests)
+    .filter((request) => isRequestInHistory(request.exit_date, today))
+    .sort(
+      (a, b) =>
+        b.exit_date.localeCompare(a.exit_date) ||
+        b.created_at.localeCompare(a.created_at),
+    );
+  const historyByDay = groupByExitDate(historyRows).reverse();
+
+  useEffect(() => {
+    const updateToday = () => setToday(todayInJerusalem());
+    const timer = window.setInterval(updateToday, 60_000);
+    window.addEventListener("focus", updateToday);
+    document.addEventListener("visibilitychange", updateToday);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", updateToday);
+      document.removeEventListener("visibilitychange", updateToday);
+    };
+  }, []);
 
   useEffect(() => {
     const savedTeacher = window.localStorage.getItem("stay_hour_teacher") ?? "";
@@ -347,6 +382,7 @@ export function AttendanceApp() {
           <Tabs.Tab value="new">{appStrings.tabs.new}</Tabs.Tab>
           <Tabs.Tab value="mine">{appStrings.tabs.mine}</Tabs.Tab>
           <Tabs.Tab value="approved">{appStrings.tabs.approved}</Tabs.Tab>
+          <Tabs.Tab value="history">{appStrings.tabs.history}</Tabs.Tab>
           {manager ? (
             <Tabs.Tab value="manager">{appStrings.tabs.manager}</Tabs.Tab>
           ) : null}
@@ -470,8 +506,8 @@ export function AttendanceApp() {
 
         <Tabs.Panel value="mine" pt="md">
           <Stack gap="sm">
-            {requestRows.length ? (
-              requestRows
+            {activeRequestRows.length ? (
+              activeRequestRows
                 .slice()
                 .sort((a, b) => b.created_at.localeCompare(a.created_at))
                 .map((request) => (
@@ -487,8 +523,48 @@ export function AttendanceApp() {
                   />
                 ))
             ) : (
-              <EmptyState>{appStrings.empty.mine}</EmptyState>
+              <EmptyState>{appStrings.empty.activeMine}</EmptyState>
             )}
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="history" pt="md">
+          <Stack gap="md">
+            {historyByDay.length ? (
+              historyByDay.map(([day, requests]) => (
+                <section
+                  key={day}
+                  className="content-stack"
+                  aria-label={formatDate(day, true, true)}
+                >
+                  <Title order={2} size="h3">
+                    {formatDate(day, true, true)}
+                  </Title>
+                  {requests.map((request) => (
+                    <RequestCard
+                      key={request.id}
+                      request={request}
+                      manager={Boolean(manager)}
+                      onDelete={
+                        manager && request.status === "approved"
+                          ? () => {
+                              deleteMutation.reset();
+                              setExitToDelete({
+                                request_id: request.id,
+                                teacher: request.teacher,
+                                exit_date: request.exit_date,
+                              });
+                            }
+                          : undefined
+                      }
+                      saving={false}
+                    />
+                  ))}
+                </section>
+              ))
+            ) : requestsQuery.isSuccess ? (
+              <EmptyState>{appStrings.empty.history}</EmptyState>
+            ) : null}
           </Stack>
         </Tabs.Panel>
 
@@ -518,31 +594,12 @@ export function AttendanceApp() {
                             {appStrings.statuses.approved}
                           </Badge>
                           {manager ? (
-                            <ActionIcon
-                              color="red"
-                              variant="subtle"
-                              size="lg"
-                              aria-label={appStrings.actions.delete}
-                              title={appStrings.actions.delete}
+                            <DeleteExitButton
                               onClick={() => {
                                 deleteMutation.reset();
                                 setExitToDelete(exit);
                               }}
-                            >
-                              <svg
-                                aria-hidden="true"
-                                width="20"
-                                height="20"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6M14 10v6" />
-                              </svg>
-                            </ActionIcon>
+                            />
                           ) : null}
                         </Group>
                       </Group>
@@ -629,7 +686,7 @@ export function AttendanceApp() {
             <Text>
               {appStrings.board.deleteConfirmation(
                 exitToDelete.teacher,
-                formatDate(exitToDelete.exit_date, true),
+                formatDate(exitToDelete.exit_date, true, true),
               )}
             </Text>
             {deleteMutation.error ? (

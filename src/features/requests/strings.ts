@@ -7,6 +7,7 @@ export const appStrings = {
     mine: "הבקשות שלי",
     approved: "לוח יציאות מאושרות",
     manager: "לוח מנהלות",
+    history: "היסטוריית בקשות",
   },
   fields: {
     teacher: "שם המורה",
@@ -88,9 +89,11 @@ export const appStrings = {
   managerNames: ["ליאת בן חמו", "רעות צדקני"],
   empty: {
     mine: "עדיין לא שלחת בקשות.",
+    activeMine: "אין לך בקשות פעילות.",
     approved: "עדיין אין יציאות מאושרות.",
     pending: "אין בקשות שממתינות לאישור.",
     all: "עדיין לא נשלחו בקשות.",
+    history: "אין בקשות שהסתיימו בתאריך שעבר.",
   },
   messages: {
     loading: "טוען נתונים…",

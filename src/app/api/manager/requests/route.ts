@@ -5,6 +5,7 @@ import {
   managerCookieName,
   readManagerSessionToken,
 } from "@/lib/manager-session";
+import { readRequests } from "@/lib/read-requests";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
@@ -34,12 +35,8 @@ export async function GET() {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   try {
-    const { data, error } = await createSupabaseAdminClient()
-      .from("requests")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (error) throw error;
-    return NextResponse.json({ requests: data ?? [] });
+    const requests = await readRequests(createSupabaseAdminClient());
+    return NextResponse.json({ requests });
   } catch (error) {
     console.error("manager_requests_get_failed", {
       name: error instanceof Error ? error.name : "UnknownError",

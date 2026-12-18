@@ -27,6 +27,20 @@ function deleteRequest(id: string) {
   );
 }
 
+function mockRequestQuery(result: { data: unknown[] | null; error: unknown }) {
+  const range = vi.fn().mockResolvedValue({
+    ...result,
+    count: result.data?.length ?? null,
+  });
+  const order = vi
+    .fn()
+    .mockReturnValue({ order: vi.fn().mockReturnValue({ range }) });
+  const select = vi.fn().mockReturnValue({ order });
+  const from = vi.fn().mockReturnValue({ select });
+  createSupabaseAdminClient.mockReturnValue({ from });
+  return { from, select, order, range };
+}
+
 describe("manager requests API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -72,18 +86,19 @@ describe("manager requests API", () => {
 
   it("returns all requests for a valid manager session", async () => {
     const requests = [{ id: "request-1", status: "pending" }];
-    const order = vi.fn().mockResolvedValue({ data: requests, error: null });
-    const select = vi.fn().mockReturnValue({ order });
-    const from = vi.fn().mockReturnValue({ select });
-    createSupabaseAdminClient.mockReturnValue({ from });
+    const { from, select, order, range } = mockRequestQuery({
+      data: requests,
+      error: null,
+    });
 
     const response = await GET();
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ requests });
     expect(from).toHaveBeenCalledWith("requests");
-    expect(select).toHaveBeenCalledWith("*");
+    expect(select).toHaveBeenCalledWith("*", { count: "exact" });
     expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
+    expect(range).toHaveBeenCalledWith(0, 499);
   });
 
   it("rejects requests without a valid manager session", async () => {
@@ -96,13 +111,10 @@ describe("manager requests API", () => {
   });
 
   it("returns a storage error when the manager request query fails", async () => {
-    const order = vi.fn().mockResolvedValue({
+    mockRequestQuery({
       data: null,
       error: { code: "PGRST205", message: "table unavailable" },
     });
-    const select = vi.fn().mockReturnValue({ order });
-    const from = vi.fn().mockReturnValue({ select });
-    createSupabaseAdminClient.mockReturnValue({ from });
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await GET();

@@ -3,6 +3,7 @@ import {
   managerCookieName,
   readManagerSessionToken,
 } from "@/lib/manager-session";
+import { readRequests } from "@/lib/read-requests";
 import { parseRequestDraft } from "@/lib/request-validation";
 import { createSupabaseAdminClient } from "@/lib/supabase-admin";
 import { createUserScopedSupabaseClient } from "@/lib/supabase-client";
@@ -35,12 +36,8 @@ export async function GET(request: Request) {
 
   if (manager) {
     try {
-      const { data, error } = await createSupabaseAdminClient()
-        .from("requests")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return NextResponse.json({ requests: data ?? [] });
+      const requests = await readRequests(createSupabaseAdminClient());
+      return NextResponse.json({ requests });
     } catch {
       return NextResponse.json(
         { error: "storage_unavailable" },
@@ -49,13 +46,12 @@ export async function GET(request: Request) {
     }
   }
 
-  const { data, error } = await client
-    .from("requests")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error)
+  try {
+    const requests = await readRequests(client);
+    return NextResponse.json({ requests });
+  } catch {
     return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
-  return NextResponse.json({ requests: data ?? [] });
+  }
 }
 
 export async function POST(request: Request) {

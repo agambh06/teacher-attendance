@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { todayInJerusalem } from "@/lib/request-validation";
 import { createUserScopedSupabaseClient } from "@/lib/supabase-client";
 
 export const runtime = "nodejs";
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
   const { data, error } = await client
     .from("approved_exits")
     .select("request_id,teacher,exit_date")
+    .gte("exit_date", todayInJerusalem())
     .order("exit_date", { ascending: true })
     .order("teacher", { ascending: true });
   if (error)
